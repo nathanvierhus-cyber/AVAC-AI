@@ -6,5 +6,15 @@ export async function GET() {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
   const data = await getAnalytics(ws.id, ws.timezone, ws.agentConfig.businessHours as never);
-  return NextResponse.json(data);
+  const c = ws.agentConfig;
+  return NextResponse.json({
+    ...data,
+    assumptions: { hourlyRateCents: c.roiHourlyRateCents, customerLtvCents: c.roiCustomerLtvCents, adminMinutesPerBooking: c.roiAdminMinutesPerBooking },
+    plan: {
+      tier: ws.planTier, status: ws.subscriptionStatus,
+      minutesIncluded: ws.minutesIncluded, minutesUsed: ws.minutesUsed,
+      hasSubscription: Boolean(ws.stripeSubscriptionId),
+    },
+    agent: { status: c.status, phoneNumber: c.assignedPhoneNumber, businessName: ws.name },
+  });
 }
