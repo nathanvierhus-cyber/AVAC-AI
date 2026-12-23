@@ -286,8 +286,6 @@ function followUpTranscript(r: Rand, name: string | null, phone: string, callerL
 // Generator
 // ---------------------------------------------------------------------------
 
-const DAY_MS = 86_400_000;
-
 export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223) {
   const r = rng(seed);
   const calls: SeedCall[] = [];
