@@ -32,12 +32,58 @@ enum CallOutcome {
   BOOKED
   TRANSFERRED
   FOLLOW_UP
+  /// The caller hung up before the AI could help.
+  HUNG_UP
 }
 
 enum Sentiment {
   POSITIVE
   NEUTRAL
   NEGATIVE
+}
+
+enum PlanTier {
+  FREE_TRIAL
+  STARTER
+  GROWTH
+  AGENCY
+}
+
+enum SubscriptionStatus {
+  NONE
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum KnowledgeCategory {
+  SERVICE
+  PRICING
+  FAQ
+  POLICY
+  HOURS
+  OTHER
+}
+
+enum KnowledgeSource {
+  WEBSITE
+  FILE
+  MANUAL
+}
+
+/// When an automated text goes out.
+enum SmsTrigger {
+  APPOINTMENT_BOOKED
+  TRANSFERRED_TO_OPERATOR
+  CALLER_HUNG_UP_EARLY
+}
+
+enum SmsStatus {
+  /// Recorded but not sent: no SMS provider is connected yet.
+  SIMULATED
+  SENT
+  FAILED
 }
 
 enum AppointmentStatus {
@@ -53,24 +99,40 @@ enum AppointmentStatus {
 
 /// One customer business. Every other record belongs to a workspace.
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  industry  String?
+  id         String  @id @default(cuid())
+  name       String
+  slug       String  @unique
+  industry   String?
   websiteUrl String?
-  timezone  String   @default("America/Los_Angeles")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  timezone   String  @default("America/Los_Angeles")
+
+  /// Clerk's user id for the owner. Null only for the seeded demo workspace.
+  userId     String? @unique
+  ownerEmail String?
+
+  // Billing (Stripe). Updated only by the Stripe webhook, never by the browser.
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  planTier             PlanTier           @default(FREE_TRIAL)
+  subscriptionStatus   SubscriptionStatus @default(NONE)
+  /// AI minutes the plan includes per billing period: 30 trial, 150 Starter, 600 Growth, 99999 Agency.
+  minutesIncluded      Int                @default(30)
+  minutesUsed          Float              @default(0)
+  /// Start of the current billing period. When it moves forward, minutesUsed resets.
+  currentPeriodStart   DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   agentConfig  AgentConfig?
   callLogs     CallLog[]
   appointments Appointment[]
+  smsLogs      SmsLog[]
 }
 
 /// The AI receptionist's setup, filled in by the onboarding wizard.
 model AgentConfig {
-  id          String @id @default(cuid())
-  workspaceId String @unique
+  id          String    @id @default(cuid())
+  workspaceId String    @unique
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   status     AgentStatus @default(DRAFT)
@@ -92,12 +154,30 @@ model AgentConfig {
   voiceName     String
 
   // Step 3: booking and lead capture
-  schedulingEnabled Boolean     @default(true)
-  smsFollowUpEnabled Boolean    @default(true)
+  schedulingEnabled  Boolean     @default(true)
+  smsFollowUpEnabled Boolean     @default(true)
   requiredLeadFields LeadField[] @default([NAME, PHONE, REASON])
+  /// Link the "appointment booked" text points to.
+  calendarLink       String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // ROI assumptions (dashboard widget)
+  /// Receptionist hourly wage in cents. Default $22/hr.
+  roiHourlyRateCents        Int @default(2200)
+  /// Average customer lifetime value in cents. Default $450.
+  roiCustomerLtvCents       Int @default(45000)
+  /// Admin minutes a person spends per booking (calendar, notes, confirmation).
+  roiAdminMinutesPerBooking Int @default(6)
+
+  // Live phone line (Vapi + Twilio)
+  vapiAssistantId     String?
+  vapiPhoneNumberId   String?
+  /// The AI's phone number in E.164 form, e.g. +13035550142.
+  assignedPhoneNumber String?
+
+  knowledgeItems KnowledgeItem[]
+  smsTemplates   SmsTemplate[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 }
 
 /// One phone call the AI handled.
@@ -109,21 +189,22 @@ model CallLog {
   /// The telephony provider's call id. Unique so a retried webhook can't create a duplicate.
   externalCallId String? @unique
 
-  callerName    String?
-  callerNumber  String
-  startedAt     DateTime
-  endedAt       DateTime?
+  callerName      String?
+  callerNumber    String
+  startedAt       DateTime
+  endedAt         DateTime?
   durationSeconds Int
-  outcome       CallOutcome
-  sentiment     Sentiment
+  outcome         CallOutcome
+  sentiment       Sentiment
   /// Why the caller phoned, in the AI's words.
-  reason        String?
-  summary       String? @db.Text
+  reason          String?
+  summary         String?     @db.Text
   /// Ordered turns: [{ "role": "ai" | "caller", "text": "...", "at": 0 }], `at` = seconds into the call.
-  transcript    Json
-  recordingUrl  String?
+  transcript      Json
+  recordingUrl    String?
 
   appointment Appointment?
+  smsLogs     SmsLog[]
 
   createdAt DateTime @default(now())
 
@@ -140,17 +221,75 @@ model Appointment {
   callLogId String?  @unique
   callLog   CallLog? @relation(fields: [callLogId], references: [id], onDelete: SetNull)
 
-  customerName  String
-  customerPhone String
-  customerEmail String?
-  service       String
-  scheduledFor  DateTime
-  status        AppointmentStatus @default(SCHEDULED)
+  customerName        String
+  customerPhone       String
+  customerEmail       String?
+  service             String
+  scheduledFor        DateTime
+  status              AppointmentStatus @default(SCHEDULED)
   /// Estimated revenue for this booking, in cents. Sums into "pipeline value".
-  estimatedValueCents Int @default(0)
+  estimatedValueCents Int               @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([workspaceId, scheduledFor])
+}
+
+/// One fact the AI has learned about the business. The owner can edit, switch off or delete it.
+model KnowledgeItem {
+  id            String      @id @default(cuid())
+  agentConfigId String
+  agentConfig   AgentConfig @relation(fields: [agentConfigId], references: [id], onDelete: Cascade)
+
+  category KnowledgeCategory
+  title    String
+  content  String            @db.Text
+  /// Off means the AI doesn't see this fact.
+  enabled  Boolean           @default(true)
+
+  source    KnowledgeSource
+  /// The page URL or file name this came from.
+  sourceRef String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([agentConfigId, category])
+}
+
+/// The text the AI sends for one trigger. At most one per trigger per agent.
+model SmsTemplate {
+  id            String      @id @default(cuid())
+  agentConfigId String
+  agentConfig   AgentConfig @relation(fields: [agentConfigId], references: [id], onDelete: Cascade)
+
+  trigger SmsTrigger
+  /// Supports {{name}}, {{business}} and {{calendar_link}}.
+  body    String     @db.Text
+  enabled Boolean    @default(true)
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([agentConfigId, trigger])
+}
+
+/// A text sent (or simulated) to a caller after a call.
+model SmsLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  callLogId   String
+  callLog     CallLog   @relation(fields: [callLogId], references: [id], onDelete: Cascade)
+
+  trigger  SmsTrigger
+  toNumber String
+  /// The final text after placeholders were filled in.
+  body     String     @db.Text
+  status   SmsStatus  @default(SIMULATED)
+  sentAt   DateTime   @default(now())
+
+  /// One text per trigger per call, so a retried webhook can't text the caller twice.
+  @@unique([callLogId, trigger])
+  @@index([workspaceId, sentAt])
 }
