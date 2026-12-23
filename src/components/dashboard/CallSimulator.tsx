@@ -160,7 +160,7 @@ export function CallSimulator({ open, onClose, greeting, businessName }: { open:
                 )}
               </div>
               <aside className="border-t border-border bg-zinc-900/40 p-4 md:border-l md:border-t-0" aria-label="M.E. brain">
-                <h3 className="text-xs font-medium uppercase tracking-widest text-muted-foreground">What M.E. is doing</h3>
+                <h3 className="text-sm font-medium text-muted-foreground">What M.E. is doing</h3>
                 <ul className="mt-3 space-y-1.5 font-mono text-xs">
                   <AnimatePresence initial={false}>
                     {brain.map((b) => <motion.li key={b.id} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="rounded-md bg-zinc-950 px-2 py-1.5 text-emerald-300">[{b.label}]</motion.li>)}

@@ -15,6 +15,6 @@ export async function GET() {
       minutesIncluded: ws.minutesIncluded, minutesUsed: ws.minutesUsed,
       hasSubscription: Boolean(ws.stripeSubscriptionId),
     },
-    agent: { status: c.status, phoneNumber: c.assignedPhoneNumber, businessName: ws.name },
+    agent: { status: c.status, phoneNumber: c.assignedPhoneNumber, businessName: ws.name, greeting: c.greeting },
   });
 }

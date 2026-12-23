@@ -36,7 +36,7 @@ export function PhoneClaim({ number, onClaimed }: { number: string | null; onCla
   }
   return (
     <form onSubmit={claim} className="rounded-2xl border border-border bg-zinc-950/60 p-6">
-      <h3 className="flex items-center gap-2 font-medium"><Phone className="size-4 text-indigo-400" aria-hidden /> Claim your AI phone number</h3>
+      <h3 className="flex items-center gap-2 font-medium"><Phone className="size-4 text-foreground" aria-hidden /> Claim your AI phone number</h3>
       <p className="mt-1 text-sm text-muted-foreground">Pick an area code. We&apos;ll get you a local number and connect it to M.E.</p>
       <div className="mt-4 flex gap-2">
         <label className="sr-only" htmlFor="area">Area code</label>

@@ -18,7 +18,7 @@ export function Footer() {
           <Link href="/dashboard" className="text-muted-foreground hover:text-foreground">Dashboard</Link>
         </nav>
       </div>
-      <p className="mx-auto mt-10 max-w-6xl px-5 text-xs text-muted-foreground">© {new Date().getFullYear()} Maintaining Efficiency. All rights reserved.</p>
+      <p className="mx-auto mt-10 max-w-6xl px-5 text-xs text-muted-foreground">© Maintaining Efficiency. All rights reserved.</p>
     </footer>
   );
 }

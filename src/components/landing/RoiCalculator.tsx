@@ -37,7 +37,7 @@ export function RoiCalculator() {
           </div>
         </div>
         <div className="rounded-2xl border border-red-500/20 bg-gradient-to-br from-red-500/10 via-zinc-950 to-zinc-950 p-8">
-          <p className="text-sm font-medium uppercase tracking-widest text-red-300/80">Missed call revenue loss</p>
+          <p className="text-sm font-medium text-red-300">Missed call revenue loss</p>
           <p className="mt-3 text-5xl font-semibold tabular-nums tracking-tight sm:text-6xl"><AnimatedNumber value={monthly} format={money} /></p>
           <p className="mt-1 text-muted-foreground">lost every month</p>
           <p className="mt-6 border-t border-border pt-5 text-sm text-muted-foreground">

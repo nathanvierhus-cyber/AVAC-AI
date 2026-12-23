@@ -140,7 +140,7 @@ export function HeroDemo() {
       <div className="relative mx-auto max-w-4xl text-center">
         <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-6xl">
           Never Miss Another Lead.{" "}
-          <span className="bg-gradient-to-r from-indigo-400 to-emerald-400 bg-clip-text text-transparent">Have Them Talk to M.E.</span>
+          <span className="text-emerald-300">Have Them Talk to M.E.</span>
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg text-muted-foreground">
           Maintaining Efficiency is your 24/7 AI receptionist powered by ultra-realistic ElevenLabs voices. It answers calls, qualifies leads, and books appointments while you focus on your business.
@@ -151,7 +151,7 @@ export function HeroDemo() {
         </div>
       </div>
       <div className="relative mx-auto mt-14 max-w-2xl">
-        <h2 className="mb-5 text-center text-sm font-medium uppercase tracking-[0.18em] text-muted-foreground">Hear M.E. in Action</h2>
+        <h2 className="mb-5 text-center text-2xl font-semibold tracking-tight">Hear M.E. in Action</h2>
         <Demo />
       </div>
     </section>

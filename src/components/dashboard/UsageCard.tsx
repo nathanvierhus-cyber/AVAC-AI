@@ -27,7 +27,7 @@ export function UsageCard({ plan, paused }: { plan: AnalyticsData["plan"]; pause
     <section aria-label="Plan and AI minutes" className="rounded-2xl border border-border bg-zinc-950/60 p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-medium uppercase tracking-widest text-muted-foreground">Plan &amp; AI minutes</h2>
+          <h2 className="text-sm font-medium text-muted-foreground">Plan &amp; AI minutes</h2>
           <p className="mt-2 text-xl font-semibold">{TIER_LABEL[plan.tier]}{plan.status === "TRIALING" && <span className="ml-2 rounded-full bg-indigo-500/15 px-2 py-0.5 text-xs font-medium text-indigo-300">Trial</span>}{plan.status === "PAST_DUE" && <span className="ml-2 rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-300">Payment failed</span>}</p>
         </div>
         {plan.hasSubscription ? <Button variant="secondary" size="sm" onClick={manage} disabled={busy}>Manage billing</Button> : <Link href="/#pricing" className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-indigo-500">Upgrade plan</Link>}

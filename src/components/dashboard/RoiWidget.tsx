@@ -40,7 +40,7 @@ export function RoiWidget({ data, onSaved }: { data: AnalyticsData; onSaved: () 
     <section aria-label="Return on investment" className="relative rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-600/25 via-zinc-950 to-emerald-600/15 p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-sm font-medium uppercase tracking-widest text-indigo-200/80">What M.E. saved you</h2>
+          <h2 className="text-lg font-semibold tracking-tight">What M.E. saved you</h2>
           <p className="text-xs text-muted-foreground">Last {data.periodDays} days</p>
         </div>
         <div className="relative">

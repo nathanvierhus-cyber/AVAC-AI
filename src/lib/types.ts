@@ -13,5 +13,5 @@ export type AnalyticsData = {
   perDay: { date: string; calls: number; booked: number }[];
   assumptions: { hourlyRateCents: number; customerLtvCents: number; adminMinutesPerBooking: number };
   plan: { tier: "FREE_TRIAL" | "STARTER" | "GROWTH" | "AGENCY"; status: string; minutesIncluded: number; minutesUsed: number; hasSubscription: boolean };
-  agent: { status: "DRAFT" | "LIVE" | "PAUSED"; phoneNumber: string | null; businessName: string };
+  agent: { status: "DRAFT" | "LIVE" | "PAUSED"; phoneNumber: string | null; businessName: string; greeting: string };
 };
