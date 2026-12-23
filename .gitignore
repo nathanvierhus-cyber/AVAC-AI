@@ -38,3 +38,16 @@ build/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Next.js generated
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+out/
+npm-debug.log*
+
+# Browser test output
+.playwright-mcp/
+
+# Prisma generated client
+src/generated/

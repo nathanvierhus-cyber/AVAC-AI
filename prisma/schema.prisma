@@ -1,0 +1,156 @@
+// AVAC-AI: AI receptionist & lead generation platform.
+// The connection URL lives in prisma.config.ts (Prisma 7), not in this file.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ----------------------------------------------------------------------------
+// Enums
+// ----------------------------------------------------------------------------
+
+enum AgentStatus {
+  DRAFT
+  LIVE
+  PAUSED
+}
+
+/// What the caller must give the AI before the call can end.
+enum LeadField {
+  NAME
+  EMAIL
+  PHONE
+  REASON
+}
+
+enum CallOutcome {
+  BOOKED
+  TRANSFERRED
+  FOLLOW_UP
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+// ----------------------------------------------------------------------------
+// Models
+// ----------------------------------------------------------------------------
+
+/// One customer business. Every other record belongs to a workspace.
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  industry  String?
+  websiteUrl String?
+  timezone  String   @default("America/Los_Angeles")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agentConfig  AgentConfig?
+  callLogs     CallLog[]
+  appointments Appointment[]
+}
+
+/// The AI receptionist's setup, filled in by the onboarding wizard.
+model AgentConfig {
+  id          String @id @default(cuid())
+  workspaceId String @unique
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  status     AgentStatus @default(DRAFT)
+  launchedAt DateTime?
+
+  // Step 1: business profile
+  /// Weekly hours, e.g. { "mon": { "open": "08:00", "close": "17:00" }, "sun": null }
+  businessHours Json
+  /// Text pulled from the business website to ground the AI's answers.
+  knowledgeBase String? @db.Text
+
+  // Step 2: persona and voice
+  systemPrompt  String  @db.Text
+  greeting      String
+  /// Plain-language rules for when to hand the call to a person.
+  transferRules String  @db.Text
+  transferPhone String?
+  voiceId       String
+  voiceName     String
+
+  // Step 3: booking and lead capture
+  schedulingEnabled Boolean     @default(true)
+  smsFollowUpEnabled Boolean    @default(true)
+  requiredLeadFields LeadField[] @default([NAME, PHONE, REASON])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// One phone call the AI handled.
+model CallLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// The telephony provider's call id. Unique so a retried webhook can't create a duplicate.
+  externalCallId String? @unique
+
+  callerName    String?
+  callerNumber  String
+  startedAt     DateTime
+  endedAt       DateTime?
+  durationSeconds Int
+  outcome       CallOutcome
+  sentiment     Sentiment
+  /// Why the caller phoned, in the AI's words.
+  reason        String?
+  summary       String? @db.Text
+  /// Ordered turns: [{ "role": "ai" | "caller", "text": "...", "at": 0 }], `at` = seconds into the call.
+  transcript    Json
+  recordingUrl  String?
+
+  appointment Appointment?
+
+  createdAt DateTime @default(now())
+
+  @@index([workspaceId, startedAt])
+  @@index([workspaceId, outcome])
+}
+
+/// A booking the AI made during a call.
+model Appointment {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  callLogId String?  @unique
+  callLog   CallLog? @relation(fields: [callLogId], references: [id], onDelete: SetNull)
+
+  customerName  String
+  customerPhone String
+  customerEmail String?
+  service       String
+  scheduledFor  DateTime
+  status        AppointmentStatus @default(SCHEDULED)
+  /// Estimated revenue for this booking, in cents. Sums into "pipeline value".
+  estimatedValueCents Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, scheduledFor])
+}
