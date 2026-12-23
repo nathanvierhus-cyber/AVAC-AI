@@ -8,7 +8,9 @@ Shared project between two collaborators.
 
 An AI receptionist for small businesses. It answers calls, books appointments, captures lead details, and hands off to a person when it should. Business owners configure it in an onboarding wizard (`/onboarding`) and watch results in a dashboard (`/dashboard`).
 
-**Stack:** Next.js (App Router) + TypeScript, Tailwind, shadcn/ui, Framer Motion, PostgreSQL + Prisma 7, ElevenLabs for voices. Deployed on Railway.
+The product is branded **Maintaining Efficiency (M.E.)**. Sign-in is Clerk, billing is Stripe (7-day trial), live phone calls run on Vapi + Twilio.
+
+**Stack:** Next.js 16 (App Router) + TypeScript, Tailwind v4, Framer Motion, PostgreSQL + Prisma 7, Clerk, Stripe, Vapi + Twilio, Anthropic, ElevenLabs. Deployed on Railway.
 
 ## Getting started
 
@@ -39,7 +41,27 @@ npm run dev
 
 ### Environment variables
 
-See `.env.example` for the full list. Without `ELEVENLABS_API_KEY` the voice picker falls back to a built-in mock list.
+See `.env.example` for the full list. Every integration is optional locally: with no keys, the app runs on a demo workspace (no sign-in), mock voices and mock AI replies, and texts are only simulated. In production, **no Clerk keys means every private page and API returns 503** on purpose.
+
+## Setup checklist
+
+Things only an account owner can do. Tick them off in order. Put each value in `.env` locally and in Railway's Variables tab for production.
+
+- [ ] **Clerk**: create an application at dashboard.clerk.com. Copy `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+- [ ] **Stripe**: use test mode first.
+  - [ ] Create three Products (Starter $99, Growth $249, Agency $499 per month), each with a monthly and an annual recurring Price (annual = 20% off). Copy the six `price_...` ids into `STRIPE_PRICE_*`.
+  - [ ] Copy the secret key into `STRIPE_SECRET_KEY`.
+  - [ ] Add a webhook endpoint at `<APP_URL>/api/webhooks/stripe` for `checkout.session.completed`, `customer.subscription.updated` and `customer.subscription.deleted`. Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+  - [ ] Turn on the Customer portal in Stripe settings (needed for "Manage billing").
+- [ ] **Anthropic**: create `ANTHROPIC_API_KEY` at console.anthropic.com.
+- [ ] **ElevenLabs**: create `ELEVENLABS_API_KEY`.
+- [ ] **Twilio**: copy `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. US numbers need a verified account, and texting needs A2P registration before any real SMS (follow-up texts are simulated until then).
+- [ ] **Vapi**: create `VAPI_API_KEY`. Generate `VAPI_WEBHOOK_SECRET` with `openssl rand -hex 32`, then set the same value as the secret on the Vapi server URL pointing at `<APP_URL>/api/webhooks/vapi`.
+- [ ] **Secrets**: generate `CALL_WEBHOOK_SECRET` with `openssl rand -hex 32`.
+- [ ] **Domain**: point `maintainingefficiency.com` at Railway, then set `NEXT_PUBLIC_APP_URL=https://maintainingefficiency.com`.
+- [ ] **Optional**: `NEXT_PUBLIC_DEMO_PHONE` shows a "Call M.E. Live" number on the landing page.
+
+> The Vapi and Twilio calls were written from their documented shapes but have **not been run against live accounts**. Test one real call on a test number before taking customers. Claiming a number buys a real Twilio number, so it only happens when an owner clicks the button.
 
 ## Deploying to Railway
 
@@ -54,9 +76,10 @@ Config lives in `railway.json`: Railway builds with Railpack, runs `prisma migra
 
 ```
 prisma/            schema, migrations, seed script
-src/app/           pages and API routes (onboarding, dashboard, api/*)
-src/components/    ui (shadcn), motion wrappers, onboarding, dashboard
-src/lib/           db client, utilities
+src/app/           pages and API routes (landing, onboarding, dashboard, sign-in/up, api/*)
+src/components/    ui, motion, landing, onboarding, dashboard
+src/lib/           db client, auth, billing, voice, knowledge, SMS, ROI
+src/proxy.ts       route protection (Next 16's name for middleware)
 ```
 
 ## Pull request workflow
