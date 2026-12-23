@@ -7,7 +7,9 @@
 *.p12
 secrets/
 credentials*.json
-*token*
+# Only real credential files. A bare *token* would also hide files like design-tokens.ts.
+token.json
+*.token
 *.secret
 
 # Local data and logs
@@ -15,7 +17,7 @@ credentials*.json
 *.csv
 *.sqlite
 *.db
-data/
+/data/
 logs/
 
 # Dependencies and build output

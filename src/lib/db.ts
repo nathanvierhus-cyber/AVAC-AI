@@ -18,7 +18,8 @@ export function getDb(): PrismaClient {
 
   const client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
-  // Reuse the client across hot reloads in development so connections don't pile up.
-  if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = client;
+  // Always cache. In production this keeps one connection pool per process instead of a new
+  // pool on every call; in development it also survives hot reloads.
+  globalForPrisma.prisma = client;
   return client;
 }

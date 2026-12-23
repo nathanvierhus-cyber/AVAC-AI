@@ -159,10 +159,48 @@ const FOLLOW_UP_REASONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Not ready to book", "asked about a root canal but preferred to decide later", "Hi, my dentist said I might need a root canal. I just want to understand it before I book."],
 ];
 
-const SLOT_PHRASES = [
-  "Tuesday at 9:30 AM", "Wednesday at 2:00 PM", "Thursday at 10:15 AM", "Friday at 8:30 AM",
-  "Monday at 3:45 PM", "Tuesday at 1:15 PM", "Thursday at 4:00 PM", "Wednesday at 11:00 AM",
+// Bookable slots, all inside business hours. The spoken phrase and the appointment's
+// scheduledFor are both derived from the same slot, so they always agree.
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const SLOTS = [
+  { dow: 2, h: 9, m: 30 }, { dow: 3, h: 14, m: 0 }, { dow: 4, h: 10, m: 15 }, { dow: 5, h: 8, m: 30 },
+  { dow: 1, h: 15, m: 45 }, { dow: 2, h: 13, m: 15 }, { dow: 4, h: 16, m: 0 }, { dow: 3, h: 11, m: 0 },
 ] as const;
+type Slot = (typeof SLOTS)[number];
+
+function slotPhrase(slot: Slot) {
+  const h12 = slot.h % 12 === 0 ? 12 : slot.h % 12;
+  return `${DAY_NAMES[slot.dow]} at ${h12}:${String(slot.m).padStart(2, "0")} ${slot.h < 12 ? "AM" : "PM"}`;
+}
+
+// ---------------------------------------------------------------------------
+// Timezone helpers. Call times are wall-clock times in the workspace's timezone,
+// not the timezone of whatever machine runs the seed (Railway runs in UTC).
+// ---------------------------------------------------------------------------
+
+const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Wall-clock parts of an instant, as seen in `tz`. */
+function tzParts(date: Date, tz: string) {
+  const f = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", weekday: "short",
+    }).formatToParts(date).map((p) => [p.type, p.value]),
+  );
+  return { y: +f.year, mo: +f.month, d: +f.day, h: +f.hour, mi: +f.minute, s: +f.second, dow: SHORT_DAYS.indexOf(f.weekday) };
+}
+
+/** The instant at which the clocks in `tz` read the given wall time. Two passes keep it right across DST changes. */
+function zonedDate(y: number, mo: number, d: number, h: number, mi: number, s: number, tz: string): Date {
+  const want = Date.UTC(y, mo - 1, d, h, mi, s);
+  let t = want;
+  for (let i = 0; i < 2; i++) {
+    const p = tzParts(new Date(t), tz);
+    t += want - Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
+  }
+  return new Date(t);
+}
 
 // ---------------------------------------------------------------------------
 // Transcript builders
@@ -215,7 +253,9 @@ function transferTranscript(name: string | null, callerLine: string, aiLine: str
   );
 }
 
+/** Returns the transcript and, when an unnamed caller gives a name during the call, that name (so the call log can record it). */
 function followUpTranscript(r: Rand, name: string | null, phone: string, callerLine: string, afterHours: boolean, duration: number) {
+  let givenName: string | null = null;
   const turns: Array<[TranscriptTurn["role"], string]> = [
     [
       "ai",
@@ -226,30 +266,40 @@ function followUpTranscript(r: Rand, name: string | null, phone: string, callerL
     ["caller", callerLine],
     ["ai", name ? `Thanks, ${firstName(name)}. I'll make sure the team sees this.` : "I can help get that to the team. May I have your name?"],
   ];
-  if (!name) turns.push(["caller", pick(r, ["Sure, it's " + pick(r, FIRST) + ".", "I'd rather not say, sorry."])]);
+  if (!name) {
+    if (r() < 0.6) {
+      givenName = pick(r, FIRST);
+      turns.push(["caller", `Sure, it's ${givenName}.`]);
+    } else {
+      turns.push(["caller", "I'd rather not say, sorry."]);
+    }
+  }
   turns.push(
     ["ai", `What's the best number for a call back? I have the number you're calling from, ending in ${phone.slice(-4)}.`],
     ["caller", "That one is fine."],
     ["ai", "Got it. Someone will call you back the next business morning. Thanks for calling Summit Family Dental."],
   );
-  return timed(turns, duration);
+  return { transcript: timed(turns, duration), givenName };
 }
 
 // ---------------------------------------------------------------------------
 // Generator
 // ---------------------------------------------------------------------------
 
-const DAY_MS = 86_400_000;
-
 export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223) {
   const r = rng(seed);
   const calls: SeedCall[] = [];
   const appointments: SeedAppointment[] = [];
 
+  const tz = WORKSPACE.timezone;
+  const today = tzParts(now, tz);
+
   let n = 0;
   for (let d = days - 1; d >= 0; d--) {
-    const day = new Date(now.getTime() - d * DAY_MS);
-    const dow = day.getDay(); // 0 = Sunday
+    // Walk calendar dates in the workspace timezone (not 24h steps, which drift across DST).
+    const cal = new Date(Date.UTC(today.y, today.mo - 1, today.d - d));
+    const [cy, cmo, cd] = [cal.getUTCFullYear(), cal.getUTCMonth() + 1, cal.getUTCDate()];
+    const dow = cal.getUTCDay(); // 0 = Sunday
     const progress = (days - 1 - d) / (days - 1); // 0 oldest -> 1 today
 
     // Volume grows ~35% across the month, with weekends much quieter.
@@ -264,8 +314,7 @@ export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223)
       const hour = afterHours
         ? pick(r, [6, 7, 17, 18, 19, 20, 21])
         : weighted(r, [[8, 8], [9, 12], [10, 12], [11, 10], [12, 6], [13, 9], [14, 11], [15, 10], [16, 8]]);
-      const started = new Date(day);
-      started.setHours(hour, int(r, 0, 59), int(r, 0, 59), 0);
+      const started = zonedDate(cy, cmo, cd, hour, int(r, 0, 59), int(r, 0, 59), tz);
       if (started.getTime() > now.getTime()) started.setTime(now.getTime() - int(r, 5, 90) * 60_000);
 
       // Outcome mix. After-hours calls rarely book; in-hours calls mostly do.
@@ -278,6 +327,7 @@ export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223)
       const phone = `+1303555${String(int(r, 100, 199)).padStart(4, "0")}`; // 555-0100..0199 is reserved for fiction
       const id = `call_seed_${String(n).padStart(4, "0")}`;
 
+      let recordedName = name; // becomes the name the caller gives mid-call, if any
       let duration: number;
       let sentiment: SentimentValue;
       let reason: string;
@@ -289,14 +339,18 @@ export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223)
         sentiment = weighted(r, [["POSITIVE", 74], ["NEUTRAL", 24], ["NEGATIVE", 2]]);
         const svc = weighted(r, SERVICES.map((s) => [s, s.weight] as const));
         const bookedName = name ?? `${pick(r, FIRST)} ${pick(r, LAST)}`;
-        const slot = pick(r, SLOT_PHRASES);
+        const slotInfo = pick(r, SLOTS);
+        const slot = slotPhrase(slotInfo);
         reason = svc.reason;
         summary = `${bookedName} booked a ${svc.name.toLowerCase()} for ${slot}. Confirmation text sent.`;
         transcript = bookedTranscript(r, bookedName, phone, svc, slot, duration);
 
         const callEnd = new Date(started.getTime() + duration * 1000);
-        const scheduledFor = new Date(callEnd.getTime() + int(r, 1, 14) * DAY_MS);
-        scheduledFor.setHours(pick(r, [8, 9, 10, 11, 13, 14, 15, 16]), pick(r, [0, 15, 30, 45]), 0, 0);
+        // The next time that weekday comes around (at least a day out, sometimes a week later).
+        const end = tzParts(callEnd, tz);
+        const ahead = ((slotInfo.dow - end.dow + 7) % 7 || 7) + 7 * int(r, 0, 1);
+        const target = new Date(Date.UTC(end.y, end.mo - 1, end.d + ahead));
+        const scheduledFor = zonedDate(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), slotInfo.h, slotInfo.m, 0, tz);
         const past = scheduledFor.getTime() < now.getTime();
         const status: ApptStatus = past
           ? weighted<ApptStatus>(r, [["COMPLETED", 85], ["NO_SHOW", 6], ["CANCELED", 9]])
@@ -329,11 +383,13 @@ export function generateSeed(now: Date = new Date(), days = 30, seed = 20261223)
         sentiment = weighted(r, [["NEUTRAL", 68], ["POSITIVE", 22], ["NEGATIVE", 10]]);
         const [label, detail, callerLine] = afterHours && r() < 0.5 ? FOLLOW_UP_REASONS[3] : pick(r, FOLLOW_UP_REASONS);
         reason = label;
-        summary = `${name ?? "Caller"} ${detail}. Details captured for a call back.`;
-        transcript = followUpTranscript(r, name, phone, callerLine, afterHours, duration);
+        const fu = followUpTranscript(r, name, phone, callerLine, afterHours, duration);
+        transcript = fu.transcript;
+        if (fu.givenName) recordedName = fu.givenName;
+        summary = `${recordedName ?? "Caller"} ${detail}. Details captured for a call back.`;
       }
 
-      calls.push(finish(id, name, phone, started, duration, outcome, sentiment, reason, summary, transcript));
+      calls.push(finish(id, recordedName, phone, started, duration, outcome, sentiment, reason, summary, transcript));
     }
   }
 
