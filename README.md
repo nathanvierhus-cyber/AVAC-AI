@@ -1,4 +1,6 @@
-# AVAC AI
+# AVAC-AI
+
+Lead Generation Automation Software
 
 Shared project between two collaborators.
 
