@@ -2,7 +2,7 @@
 
 # AVAC-AI
 
-AI receptionist and lead generation platform. Next.js 16 (App Router) + TypeScript, Tailwind v4, shadcn/ui, Framer Motion, PostgreSQL + Prisma 7, ElevenLabs, deployed on Railway.
+AI receptionist and lead generation platform. Next.js 16 (App Router) + TypeScript, Tailwind v4, shadcn/ui, Framer Motion, PostgreSQL + Prisma 7, ElevenLabs. Host not yet chosen.
 
 ## Workflow
 - Never push to `main`. Branch (`feature/...`), push, open a pull request, get the other person's review. See README.

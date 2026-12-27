@@ -10,7 +10,7 @@ An AI receptionist for small businesses. It answers calls, books appointments, c
 
 The product is branded **Maintaining Efficiency (M.E.)**. Sign-in is Clerk, billing is Stripe (7-day trial), live phone calls run on Vapi + Twilio.
 
-**Stack:** Next.js 16 (App Router) + TypeScript, Tailwind v4, Framer Motion, PostgreSQL + Prisma 7, Clerk, Stripe, Vapi + Twilio, Anthropic, ElevenLabs. Deployed on Railway.
+**Stack:** Next.js 16 (App Router) + TypeScript, Tailwind v4, Framer Motion, PostgreSQL + Prisma 7, Clerk, Stripe, Vapi + Twilio, Anthropic, ElevenLabs. Hosting: not yet chosen.
 
 ## Getting started
 
@@ -36,7 +36,7 @@ npm run dev
 | `npm run typecheck` | Type check (generates Next route types first) |
 | `npm run lint` | Lint |
 | `npm run db:migrate` | Create and apply a new migration after you edit `prisma/schema.prisma` |
-| `npm run db:deploy` | Apply existing migrations (what Railway runs) |
+| `npm run db:deploy` | Apply existing migrations (run before each release) |
 | `npm run db:studio` | Browse the database |
 
 ### Environment variables
@@ -45,7 +45,7 @@ See `.env.example` for the full list. Every integration is optional locally: wit
 
 ## Setup checklist
 
-Things only an account owner can do. Tick them off in order. Put each value in `.env` locally and in Railway's Variables tab for production.
+Things only an account owner can do. Tick them off in order. Put each value in `.env` locally and in your host's environment variables for production.
 
 - [ ] **Clerk**: create an application at dashboard.clerk.com. Copy `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
 - [ ] **Stripe**: use test mode first.
@@ -58,19 +58,20 @@ Things only an account owner can do. Tick them off in order. Put each value in `
 - [ ] **Twilio**: copy `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. US numbers need a verified account, and texting needs A2P registration before any real SMS (follow-up texts are simulated until then).
 - [ ] **Vapi**: create `VAPI_API_KEY`. Generate `VAPI_WEBHOOK_SECRET` with `openssl rand -hex 32`, then set the same value as the secret on the Vapi server URL pointing at `<APP_URL>/api/webhooks/vapi`.
 - [ ] **Secrets**: generate `CALL_WEBHOOK_SECRET` with `openssl rand -hex 32`.
-- [ ] **Domain**: point `maintainingefficiency.com` at Railway, then set `NEXT_PUBLIC_APP_URL=https://maintainingefficiency.com`.
+- [ ] **Domain**: point `maintainingefficiency.com` at your host, then set `NEXT_PUBLIC_APP_URL=https://maintainingefficiency.com`.
 - [ ] **Optional**: `NEXT_PUBLIC_DEMO_PHONE` shows a "Call M.E. Live" number on the landing page.
 
 > The Vapi and Twilio calls were written from their documented shapes but have **not been run against live accounts**. Test one real call on a test number before taking customers. Claiming a number buys a real Twilio number, so it only happens when an owner clicks the button.
 
-## Deploying to Railway
+## Deploying
 
-Config lives in `railway.json`: Railway builds with Railpack, runs `prisma migrate deploy` before each release, and checks `/api/health`.
+The host is not chosen yet. Whatever it is needs:
 
-1. In Railway, create a project and add a **PostgreSQL** service.
-2. Add a service from this GitHub repo.
-3. On the app service, set the variables from `.env.example`. Set `DATABASE_URL` to the reference `${{Postgres.DATABASE_URL}}`.
-4. Deploy. To load the demo data once, run `railway run npm run db:seed` from your machine.
+- Node 24, `npm run build`, then `npm run start`.
+- A PostgreSQL database, with `DATABASE_URL` set.
+- `npx prisma migrate deploy` run before each release (`npm run db:deploy`).
+- `/api/health` as the health check path.
+- Every variable from `.env.example`.
 
 ## Project layout
 

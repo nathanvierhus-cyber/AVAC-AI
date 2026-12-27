@@ -175,7 +175,7 @@ function slotPhrase(slot: Slot) {
 
 // ---------------------------------------------------------------------------
 // Timezone helpers. Call times are wall-clock times in the workspace's timezone,
-// not the timezone of whatever machine runs the seed (Railway runs in UTC).
+// not the timezone of whatever machine runs the seed (servers usually run in UTC).
 // ---------------------------------------------------------------------------
 
 const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
