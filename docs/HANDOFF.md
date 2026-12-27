@@ -7,7 +7,7 @@ Written 2026-12-26 by Nathan's Claude Code session. Plain facts, no secrets. Rea
 | Topic | State |
 |---|---|
 | Hosting | **Railway dropped.** Host not chosen. Nothing was ever deployed there. |
-| GoHighLevel (GHL) | Nathan said "we're going with GoHighLevel". See section 2: the scope is not settled. |
+| GoHighLevel (GHL) | **Hybrid chosen (Nathan, 2026-12-26): Haden's issue #5 plan.** Keep the app and voice agent, use GHL for texts, bookings and CRM. Nathan has been invited to the GHL account. Haden still needs to confirm in issue #5. |
 | Shared notes | Obsidian + Relay plugin, folder `Shared`, note `Shared/Vault plan.md`. Issue #4. No secrets in the vault. |
 | Branch rule | Never push to `main`. Feature branch, PR, other person reviews. |
 
@@ -20,7 +20,7 @@ Two different readings exist. They need one agreed answer before anyone builds.
 
 GHL cannot host this app (Next.js 16, Prisma, Postgres, webhooks). If any part of the app is kept running, it still needs a host (candidates: Vercel + Neon, Render, Fly.io). If the app is only a demo, the landing page and simulator are the only parts that need hosting.
 
-**Do not change accounts or code on the basis of either reading until Haden and Nathan agree in issue #5.**
+**Update:** Nathan later chose the hybrid (issue #5). It replaces his earlier "GHL replaces the product" answer. Proposed host: Vercel + Neon (not yet created). The domain `maintainingefficiency.com` is at IONOS with custom name servers, not yet pointed anywhere. Test the GHL API in the 14-day trial before building the link.
 
 ## 3. Repo state
 
