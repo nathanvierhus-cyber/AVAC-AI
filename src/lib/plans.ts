@@ -46,5 +46,11 @@ export function tierForPriceId(priceId: string | undefined): PlanTier | null {
 
 /** Public base URL for redirects and webhook callbacks. */
 export function appUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  const url = process.env.NEXT_PUBLIC_APP_URL;
+  if (url) return url.replace(/\/$/, "");
+  // A localhost fallback in production would hand Stripe and Vapi URLs they can never reach.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("NEXT_PUBLIC_APP_URL is not set. It must be the public https URL of the app.");
+  }
+  return "http://localhost:3000";
 }
