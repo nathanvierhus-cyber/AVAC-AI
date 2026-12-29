@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { extractText, getDocumentProxy } from "unpdf";
 import { requireWorkspace } from "@/lib/auth";
+import { guardAiRoute } from "@/lib/rate-limit";
 import { extractFacts } from "@/lib/knowledge";
 
 const MAX_BYTES = 4 * 1024 * 1024; // stays under the 4.5 MB request limit
@@ -9,6 +10,8 @@ const MAX_BYTES = 4 * 1024 * 1024; // stays under the 4.5 MB request limit
 export async function POST(req: NextRequest) {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
+  const limited = guardAiRoute(req, ws, "upload");
+  if (limited) return limited;
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "Choose a file to upload." }, { status: 400 });

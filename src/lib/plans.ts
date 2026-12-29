@@ -16,6 +16,20 @@ export const PLAN_TO_TIER: Record<PaidPlan, PlanTier> = {
   agency: "AGENCY",
 };
 
+/** The tier a workspace actually gets for a Stripe subscription status. Its minutes are MINUTES_BY_TIER of the result. */
+export function effectiveTierFor(stripeStatus: string, paidTier: PlanTier): PlanTier {
+  switch (stripeStatus) {
+    case "active":
+    case "trialing":
+      return paidTier;
+    // Stripe is still retrying the payment, so access stays until it gives up.
+    case "past_due":
+      return paidTier;
+    default:
+      return "FREE_TRIAL";
+  }
+}
+
 export const TIER_LABEL: Record<PlanTier, string> = {
   FREE_TRIAL: "Free trial",
   STARTER: "Starter",

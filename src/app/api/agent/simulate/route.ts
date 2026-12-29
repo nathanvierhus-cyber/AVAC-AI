@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/auth";
+import { guardAiRoute } from "@/lib/rate-limit";
 import { getDb } from "@/lib/db";
 import { getEleven, speak } from "@/lib/elevenlabs";
 import { getLlm, LLM_MODEL } from "@/lib/llm";
@@ -55,6 +56,8 @@ const NEXT_STEPS: Partial<Record<Intent, string[]>> = {
 export async function POST(req: NextRequest) {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
+  const limited = guardAiRoute(req, ws, "simulate");
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Say something first (500 characters max)." }, { status: 400 });
   const { text, history } = parsed.data;

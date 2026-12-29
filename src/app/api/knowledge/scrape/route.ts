@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/auth";
+import { guardAiRoute } from "@/lib/rate-limit";
 import { extractFacts, htmlToText } from "@/lib/knowledge";
 import { FetchBlockedError, fetchPublicPage } from "@/lib/net-guard";
 
@@ -10,6 +11,8 @@ const bodySchema = z.object({ url: z.string().min(3).max(500) });
 export async function POST(req: NextRequest) {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
+  const limited = guardAiRoute(req, ws, "scrape");
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter your website address." }, { status: 400 });
   const raw = /^https?:\/\//i.test(parsed.data.url) ? parsed.data.url : `https://${parsed.data.url}`;

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/auth";
+import { guardAiRoute } from "@/lib/rate-limit";
 import { getEleven, MODEL_ID } from "@/lib/elevenlabs";
 
 const bodySchema = z.object({ voiceId: z.string().min(1).max(60), text: z.string().min(1).max(400) });
@@ -9,6 +10,8 @@ const bodySchema = z.object({ voiceId: z.string().min(1).max(60), text: z.string
 export async function POST(req: NextRequest) {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
+  const limited = guardAiRoute(req, ws, "preview");
+  if (limited) return limited;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Send a voice and some text (400 characters max)." }, { status: 400 });
   const el = getEleven();

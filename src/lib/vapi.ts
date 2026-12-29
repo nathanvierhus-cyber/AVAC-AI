@@ -9,6 +9,16 @@ export class VapiError extends Error {
   }
 }
 
+/**
+ * The provider created a number (or, when `uncertain`, may have: the request got no answer),
+ * and we couldn't finish setting it up. The caller must not buy again without a human check.
+ */
+export class NumberPurchasedError extends VapiError {
+  constructor(readonly providerRef: string, cause: unknown, readonly uncertain = false) {
+    super(`Number ${providerRef} ${uncertain ? "may have been" : "was"} purchased but not set up: ${cause instanceof Error ? cause.message : cause}`);
+  }
+}
+
 export const vapiConfigured = () => Boolean(process.env.VAPI_API_KEY);
 
 async function vapi<T>(method: "POST" | "PATCH" | "GET", path: string, body?: unknown): Promise<T> {
@@ -93,18 +103,27 @@ export async function createPhoneNumber(args: { areaCode: string; assistantId: s
     const number = await buyTwilioNumber(sid, token, args.areaCode);
     const res = await vapi<{ id: string; number?: string }>("POST", "/phone-number", {
       provider: "twilio", number, twilioAccountSid: sid, twilioAuthToken: token, assistantId: args.assistantId, name: args.name,
+    }).catch((e) => {
+      throw new NumberPurchasedError(number, e);
     });
     return { id: res.id, number };
   }
   const res = await vapi<{ id: string; number?: string }>("POST", "/phone-number", {
     provider: "vapi", numberDesiredAreaCode: Number(args.areaCode), assistantId: args.assistantId, name: args.name,
+  }).catch((e) => {
+    // A VapiError with a status is a clear refusal. Anything else (timeout, dropped connection)
+    // leaves it unknown whether Vapi created the number.
+    if (e instanceof VapiError && e.status !== undefined) throw e;
+    throw new NumberPurchasedError("unknown", e, true);
   });
-  if (!res.number) throw new VapiError("The number was created but hasn't been assigned yet. Try again in a minute.");
+  if (!res.number) throw new NumberPurchasedError(res.id, "no number assigned yet");
   return { id: res.id, number: res.number };
 }
 
 /** Unlinks (null) or relinks the assistant on a number: how we stop or resume answering calls. */
 export function setNumberAssistant(phoneNumberId: string, assistantId: string | null) {
+  // "pending:" and "reconcile:" are placeholders from number provisioning, not provider ids.
+  if (phoneNumberId.includes(":")) return Promise.resolve({});
   return vapi("PATCH", `/phone-number/${phoneNumberId}`, { assistantId });
 }
 
@@ -123,6 +142,9 @@ async function buyTwilioNumber(sid: string, token: string, areaCode: string): Pr
     headers: { authorization: auth, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ PhoneNumber: pick }),
     signal: AbortSignal.timeout(20_000),
+  }).catch((e) => {
+    // No answer (timeout, dropped connection): Twilio may still have completed the purchase.
+    throw new NumberPurchasedError(pick, e, true);
   });
   if (!buy.ok) throw new VapiError(`Twilio number purchase failed (${buy.status}).`, buy.status);
   return pick;
