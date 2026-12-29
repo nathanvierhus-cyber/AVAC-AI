@@ -1,5 +1,6 @@
 import "server-only";
 import { getDb } from "@/lib/db";
+import { syncCallToGhl } from "@/lib/ghl";
 import { renderSms, type SmsTriggerKey } from "@/lib/sms";
 import { setNumberAssistant, vapiConfigured } from "@/lib/vapi";
 import type { CallOutcome, Sentiment } from "@/generated/prisma/client";
@@ -101,6 +102,8 @@ export async function ingestCompletedCall(workspaceId: string, call: CompletedCa
   }
 
   await enforceMinuteLimit(workspaceId);
+  // Fire-and-forget safe: syncCallToGhl never throws, and is off unless GHL is configured.
+  await syncCallToGhl(call);
   return { duplicate: false as const, callLogId };
 }
 
