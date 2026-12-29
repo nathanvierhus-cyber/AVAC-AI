@@ -18,6 +18,9 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
     ? await db.workspace.findUnique({ where: { id: knownWorkspaceId } })
     : await db.workspace.findFirst({ where: { OR: [{ stripeSubscriptionId: sub.id }, { stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id }] } });
   if (!ws) return;
+  // Stripe does not guarantee event order. A canceled subscription never comes back (re-subscribing
+  // creates a new id), so anything later for the same id is stale and would restore the paid tier.
+  if (ws.subscriptionStatus === "CANCELED" && ws.stripeSubscriptionId === sub.id) return;
 
   const item = sub.items.data[0];
   const metaPlan = sub.metadata?.plan as PaidPlan | undefined;
