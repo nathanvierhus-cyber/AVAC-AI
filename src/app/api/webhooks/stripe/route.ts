@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { getDb } from "@/lib/db";
-import { MINUTES_BY_TIER, PLAN_TO_TIER, tierForPriceId, type PaidPlan } from "@/lib/plans";
+import { MINUTES_BY_TIER, PLAN_TO_TIER, effectiveTierFor, tierForPriceId, type PaidPlan } from "@/lib/plans";
 import { getStripe } from "@/lib/stripe";
 import { setNumberAssistant, vapiConfigured } from "@/lib/vapi";
 import type { PlanTier, SubscriptionStatus } from "@/generated/prisma/client";
@@ -21,8 +21,7 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
   const item = sub.items.data[0];
   const metaPlan = sub.metadata?.plan as PaidPlan | undefined;
   const tier: PlanTier = tierForPriceId(item?.price.id) ?? (metaPlan && PLAN_TO_TIER[metaPlan]) ?? ws.planTier;
-  const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
-  const effectiveTier: PlanTier = ended ? "FREE_TRIAL" : tier;
+  const effectiveTier = effectiveTierFor(sub.status, tier);
 
   const startSec = item?.current_period_start;
   const periodStart = startSec ? new Date(startSec * 1000) : null;
