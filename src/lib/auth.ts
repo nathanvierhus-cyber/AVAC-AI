@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { authEnabled } from "@/lib/auth-config";
 import { NextResponse } from "next/server";
@@ -33,16 +34,22 @@ export async function getOrCreateWorkspace() {
   const email = user?.primaryEmailAddress?.emailAddress ?? null;
   const name = user?.firstName ? `${user.firstName}'s business` : "My business";
   const db = getDb();
-  try {
-    await db.workspace.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, ownerEmail: email, name, slug: `ws-${userId.slice(-12).toLowerCase()}` },
-    });
-  } catch (e) {
-    if (!(e instanceof Error && "code" in e && e.code === "P2002")) throw e; // lost a race: someone else created it
+  const baseSlug = `ws-${userId.slice(-12).toLowerCase()}`;
+  let ws: Awaited<ReturnType<typeof load>> = null;
+  for (let attempt = 0; !ws && attempt < 5; attempt++) {
+    const slug = attempt === 0 ? baseSlug : `${baseSlug}-${randomBytes(3).toString("hex")}`;
+    try {
+      await db.workspace.upsert({
+        where: { userId },
+        update: {},
+        create: { userId, ownerEmail: email, name, slug },
+      });
+    } catch (e) {
+      // Either we lost a race (the workspace now exists) or the slug is taken (retry with a suffix).
+      if (!(e instanceof Error && "code" in e && e.code === "P2002")) throw e;
+    }
+    ws = await load(userId);
   }
-  const ws = await load(userId);
   if (!ws) throw new Error("Workspace could not be created");
   if (!ws.agentConfig) {
     await db.agentConfig.create({
