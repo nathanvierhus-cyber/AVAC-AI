@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
+import { enforceMinuteLimit } from "@/lib/call-ingest";
 import { getDb } from "@/lib/db";
 import { MINUTES_BY_TIER, PLAN_TO_TIER, tierForPriceId, type PaidPlan } from "@/lib/plans";
 import { getStripe } from "@/lib/stripe";
@@ -41,6 +42,7 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
     },
     include: { agentConfig: true },
   });
+  await enforceMinuteLimit(ws.id); // a smaller plan may already be used up
 
   // Plan upgrade or new period: if the line was paused for running out of minutes, turn it back on.
   const cfg = updated.agentConfig;
