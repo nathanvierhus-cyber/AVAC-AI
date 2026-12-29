@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { getDb } from "@/lib/db";
 import { syncCallToGhl } from "@/lib/ghl";
 import { renderSms, type SmsTriggerKey } from "@/lib/sms";
@@ -102,8 +103,9 @@ export async function ingestCompletedCall(workspaceId: string, call: CompletedCa
   }
 
   await enforceMinuteLimit(workspaceId);
-  // Fire-and-forget safe: syncCallToGhl never throws, and is off unless GHL is configured.
-  await syncCallToGhl(call);
+  // Runs after the response is sent, so a slow GoHighLevel never delays the provider's webhook.
+  // Best-effort (not retried): syncCallToGhl never throws, and is off unless GHL is configured.
+  after(() => syncCallToGhl(call));
   return { duplicate: false as const, callLogId };
 }
 
