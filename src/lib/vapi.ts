@@ -9,6 +9,13 @@ export class VapiError extends Error {
   }
 }
 
+/** The provider already created a number, but we couldn't finish setting it up. */
+export class NumberPurchasedError extends VapiError {
+  constructor(readonly providerRef: string, cause: unknown) {
+    super(`Number ${providerRef} was purchased but not set up: ${cause instanceof Error ? cause.message : cause}`);
+  }
+}
+
 export const vapiConfigured = () => Boolean(process.env.VAPI_API_KEY);
 
 async function vapi<T>(method: "POST" | "PATCH" | "GET", path: string, body?: unknown): Promise<T> {
@@ -93,13 +100,15 @@ export async function createPhoneNumber(args: { areaCode: string; assistantId: s
     const number = await buyTwilioNumber(sid, token, args.areaCode);
     const res = await vapi<{ id: string; number?: string }>("POST", "/phone-number", {
       provider: "twilio", number, twilioAccountSid: sid, twilioAuthToken: token, assistantId: args.assistantId, name: args.name,
+    }).catch((e) => {
+      throw new NumberPurchasedError(number, e);
     });
     return { id: res.id, number };
   }
   const res = await vapi<{ id: string; number?: string }>("POST", "/phone-number", {
     provider: "vapi", numberDesiredAreaCode: Number(args.areaCode), assistantId: args.assistantId, name: args.name,
   });
-  if (!res.number) throw new VapiError("The number was created but hasn't been assigned yet. Try again in a minute.");
+  if (!res.number) throw new NumberPurchasedError(res.id, "no number assigned yet");
   return { id: res.id, number: res.number };
 }
 
