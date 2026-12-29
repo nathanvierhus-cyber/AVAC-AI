@@ -47,6 +47,27 @@ function requestPinned(url: URL, address: string, family: number, signal: AbortS
   });
 }
 
+const UNREACHABLE = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL"]);
+
+/**
+ * Connects to the first address that answers. IPv4 goes first because many hosts have no IPv6
+ * route out. Every address was already checked as public, so falling back stays pinned.
+ */
+async function requestFirstReachable(url: URL, addrs: Array<{ address: string; family: number }>) {
+  const ordered = [...addrs].sort((a, b) => a.family - b.family).slice(0, 3);
+  let lastError: unknown;
+  for (const addr of ordered) {
+    try {
+      return await requestPinned(url, addr.address, addr.family, AbortSignal.timeout(10_000));
+    } catch (e) {
+      lastError = e;
+      const code = e instanceof Error && "code" in e ? String(e.code) : "";
+      if (!UNREACHABLE.has(code)) throw e;
+    }
+  }
+  throw lastError;
+}
+
 /** The response body, decompressed if the server compressed it. */
 function decodedBody(res: http.IncomingMessage): Readable {
   const encoding = res.headers["content-encoding"]?.toLowerCase();
@@ -82,7 +103,7 @@ export async function fetchPublicPage(rawUrl: string): Promise<{ finalUrl: strin
     if (addrs.length === 0 || addrs.some((a) => isPrivateAddress(a.address))) {
       throw new FetchBlockedError("That address isn't a public website.");
     }
-    const res = await requestPinned(url, addrs[0].address, addrs[0].family, AbortSignal.timeout(10_000));
+    const res = await requestFirstReachable(url, addrs);
     try {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400 && res.headers.location) {

@@ -8,6 +8,13 @@ import { syncAssistantFor } from "@/lib/voice-sync";
 
 const bodySchema = z.object({ areaCode: z.string().regex(/^[2-9]\d{2}$/, "Enter a 3-digit US area code.") });
 
+const STALE_CLAIM_MS = 10 * 60_000; // far longer than any purchase request can run
+
+function isStaleClaim(value: string): boolean {
+  const m = /^pending:(\d+):/.exec(value);
+  return m !== null && Date.now() - Number(m[1]) > STALE_CLAIM_MS;
+}
+
 export async function POST(req: NextRequest) {
   const { ws, response } = await requireWorkspace();
   if (!ws) return response;
@@ -29,24 +36,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: sync.message ?? "Couldn't set up your assistant." }, { status: 502 });
   }
   // Claim the slot before buying, so concurrent requests can't buy two numbers.
+  // `pending:<time>:<id>` is a purchase in progress. `reconcile:<ref>` means a number was (or may
+  // have been) bought and a person has to check the provider before anything else is purchased.
   const db = getDb();
   const configId = ws.agentConfig.id;
-  const claim = `pending:${randomUUID()}`;
+  const claim = `pending:${Date.now()}:${randomUUID()}`;
+  const current = ws.agentConfig.vapiPhoneNumberId;
+  // A request that died mid-purchase leaves its `pending:` claim behind. Once it is clearly dead,
+  // let a new request take it over, and log it: the dead request may have bought a number.
+  const stale = current && isStaleClaim(current) ? current : null;
   const claimed = await db.agentConfig.updateMany({
-    where: { id: configId, vapiPhoneNumberId: null, assignedPhoneNumber: null },
+    where: { id: configId, vapiPhoneNumberId: stale, assignedPhoneNumber: null },
     data: { vapiPhoneNumberId: claim },
   });
   if (claimed.count === 0) {
-    return NextResponse.json({ error: "You already have a number, or one is being set up." }, { status: 409 });
+    const waiting = current?.startsWith("reconcile:");
+    return NextResponse.json(
+      { error: waiting ? "Your number was reserved but setup didn't finish. Contact support." : "You already have a number, or one is being set up. Try again in a few minutes." },
+      { status: 409 },
+    );
   }
+  if (stale) console.error(`RECONCILE: workspace ${ws.id} took over an abandoned number claim (${stale}). Check the provider for a number bought around that time.`);
 
   let bought: { id: string; number: string };
   try {
     bought = await createPhoneNumber({ areaCode: parsed.data.areaCode, assistantId: sync.assistantId, name: ws.name.slice(0, 40) });
   } catch (e) {
     if (e instanceof NumberPurchasedError) {
-      // Keep the claim so a retry can't buy a second number.
-      console.error(`RECONCILE: workspace ${ws.id} has a purchased number ${e.providerRef} that isn't saved:`, e.message);
+      // Keep the slot blocked so a retry can't buy a second number, and record what to look for.
+      console.error(`RECONCILE: workspace ${ws.id} ${e.uncertain ? "may have" : "has"} a purchased number ${e.providerRef} that isn't saved:`, e.message);
+      await db.agentConfig
+        .updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: `reconcile:${e.providerRef}` } })
+        .catch(() => {});
       return NextResponse.json({ error: "Your number was reserved but setup didn't finish. Contact support." }, { status: 502 });
     }
     console.error("Number provisioning failed:", e instanceof Error ? e.message : e);
@@ -62,6 +83,9 @@ export async function POST(req: NextRequest) {
     });
   } catch (e) {
     console.error(`RECONCILE: workspace ${ws.id} bought provider number id ${id} (${number}) but saving it failed:`, e instanceof Error ? e.message : e);
+    await db.agentConfig
+      .updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: `reconcile:${id}` } })
+      .catch(() => {});
     return NextResponse.json({ error: "Your number was reserved but setup didn't finish. Contact support." }, { status: 502 });
   }
   return NextResponse.json({ number });
