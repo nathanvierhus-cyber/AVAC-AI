@@ -1,8 +1,9 @@
 import "server-only";
+import { isLaterWindow, monthlyWindowStart } from "@/lib/billing-window";
 import { getDb } from "@/lib/db";
 import { renderSms, type SmsTriggerKey } from "@/lib/sms";
 import { setNumberAssistant, vapiConfigured } from "@/lib/vapi";
-import type { CallOutcome, Sentiment } from "@/generated/prisma/client";
+import type { CallOutcome, Prisma, Sentiment } from "@/generated/prisma/client";
 
 export type Turn = { role: "ai" | "caller"; text: string; at: number };
 
@@ -89,6 +90,7 @@ export async function ingestCompletedCall(workspaceId: string, call: CompletedCa
           },
         });
       }
+      await resetMinutesIfNewMonth(tx, workspaceId);
       await tx.workspace.update({ where: { id: workspaceId }, data: { minutesUsed: { increment: call.durationSeconds / 60 } } });
       return created.id;
     });
@@ -104,9 +106,20 @@ export async function ingestCompletedCall(workspaceId: string, call: CompletedCa
   return { duplicate: false as const, callLogId };
 }
 
+/** Zeroes minutesUsed when a paid workspace has entered a new monthly window. No webhook fires monthly on annual plans. */
+async function resetMinutesIfNewMonth(db: Pick<Prisma.TransactionClient, "workspace">, workspaceId: string) {
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { planTier: true, currentPeriodStart: true } });
+  if (ws.planTier === "FREE_TRIAL" || !ws.currentPeriodStart) return;
+  const window = monthlyWindowStart(ws.currentPeriodStart, new Date());
+  if (!isLaterWindow(window, ws.currentPeriodStart)) return;
+  // Matching on the old value means two concurrent calls cannot both reset.
+  await db.workspace.updateMany({ where: { id: workspaceId, currentPeriodStart: ws.currentPeriodStart }, data: { currentPeriodStart: window, minutesUsed: 0 } });
+}
+
 /** Stops the AI answering once the plan's minutes are used up. Agency (unlimited) never stops. */
 export async function enforceMinuteLimit(workspaceId: string) {
   const db = getDb();
+  await resetMinutesIfNewMonth(db, workspaceId);
   const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, include: { agentConfig: true } });
   const cfg = ws.agentConfig;
   if (!cfg || cfg.status !== "LIVE" || ws.planTier === "AGENCY" || ws.minutesUsed < ws.minutesIncluded) return;

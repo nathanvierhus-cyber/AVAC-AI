@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { enforceMinuteLimit } from "@/lib/call-ingest";
+import { anchorDayFor, isLaterWindow, monthlyWindowStart } from "@/lib/billing-window";
 import { getDb } from "@/lib/db";
-import { MINUTES_BY_TIER, PLAN_TO_TIER, tierForPriceId, type PaidPlan } from "@/lib/plans";
+import { MINUTES_BY_TIER, PLAN_TO_TIER, effectiveTierFor, tierForPriceId, type PaidPlan } from "@/lib/plans";
 import { getStripe } from "@/lib/stripe";
 import { setNumberAssistant, vapiConfigured } from "@/lib/vapi";
 import type { PlanTier, SubscriptionStatus } from "@/generated/prisma/client";
@@ -18,16 +19,26 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
     ? await db.workspace.findUnique({ where: { id: knownWorkspaceId } })
     : await db.workspace.findFirst({ where: { OR: [{ stripeSubscriptionId: sub.id }, { stripeCustomerId: typeof sub.customer === "string" ? sub.customer : sub.customer.id }] } });
   if (!ws) return;
+  // Stripe does not guarantee event order. A canceled subscription never comes back (re-subscribing
+  // creates a new id), so anything later for the same id is stale and would restore the paid tier.
+  if (ws.subscriptionStatus === "CANCELED" && ws.stripeSubscriptionId === sub.id) return;
 
   const item = sub.items.data[0];
   const metaPlan = sub.metadata?.plan as PaidPlan | undefined;
   const tier: PlanTier = tierForPriceId(item?.price.id) ?? (metaPlan && PLAN_TO_TIER[metaPlan]) ?? ws.planTier;
-  const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
-  const effectiveTier: PlanTier = ended ? "FREE_TRIAL" : tier;
+  const effectiveTier = effectiveTierFor(sub.status, tier);
 
+  // Monthly window, not Stripe's period, so annual plans also reset every month. Only paid tiers reset.
   const startSec = item?.current_period_start;
-  const periodStart = startSec ? new Date(startSec * 1000) : null;
-  const newPeriod = periodStart && (!ws.currentPeriodStart || periodStart > ws.currentPeriodStart);
+  let window: Date | null = null;
+  if (startSec && effectiveTier !== "FREE_TRIAL") {
+    const start = new Date(startSec * 1000);
+    const anchor = sub.billing_cycle_anchor ? new Date(sub.billing_cycle_anchor * 1000) : null;
+    window = monthlyWindowStart(start, new Date(), anchorDayFor(start, anchor));
+  }
+  const newWindow = window && isLaterWindow(window, ws.currentPeriodStart);
+  // Never move the stored window backwards. The same window is rewritten so it records the anchor day.
+  const keepWindow = window && !(ws.currentPeriodStart && isLaterWindow(ws.currentPeriodStart, window));
 
   const updated = await db.workspace.update({
     where: { id: ws.id },
@@ -37,8 +48,8 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
       planTier: effectiveTier,
       subscriptionStatus: STATUS[sub.status] ?? "NONE",
       minutesIncluded: MINUTES_BY_TIER[effectiveTier],
-      ...(periodStart ? { currentPeriodStart: periodStart } : {}),
-      ...(newPeriod ? { minutesUsed: 0 } : {}),
+      ...(window && keepWindow ? { currentPeriodStart: window } : {}),
+      ...(newWindow ? { minutesUsed: 0 } : {}),
     },
     include: { agentConfig: true },
   });
