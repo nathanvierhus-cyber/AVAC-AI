@@ -120,6 +120,8 @@ model Workspace {
   minutesUsed          Float              @default(0)
   /// Start of the current billing period. When it moves forward, minutesUsed resets.
   currentPeriodStart   DateTime?
+  /// Day of month (1-31) the minutes renew on. A window clamped to Feb 28 returns to this day.
+  billingAnchorDay     Int?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 

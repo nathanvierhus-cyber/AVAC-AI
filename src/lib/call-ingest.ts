@@ -108,9 +108,9 @@ export async function ingestCompletedCall(workspaceId: string, call: CompletedCa
 
 /** Zeroes minutesUsed when a paid workspace has entered a new monthly window. No webhook fires monthly on annual plans. */
 async function resetMinutesIfNewMonth(db: Pick<Prisma.TransactionClient, "workspace">, workspaceId: string) {
-  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { planTier: true, currentPeriodStart: true } });
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { planTier: true, currentPeriodStart: true, billingAnchorDay: true } });
   if (ws.planTier === "FREE_TRIAL" || !ws.currentPeriodStart) return;
-  const window = monthlyWindowStart(ws.currentPeriodStart, new Date());
+  const window = monthlyWindowStart(ws.currentPeriodStart, new Date(), ws.billingAnchorDay);
   if (!isLaterWindow(window, ws.currentPeriodStart)) return;
   // Matching on the old value means two concurrent calls cannot both reset.
   await db.workspace.updateMany({ where: { id: workspaceId, currentPeriodStart: ws.currentPeriodStart }, data: { currentPeriodStart: window, minutesUsed: 0 } });

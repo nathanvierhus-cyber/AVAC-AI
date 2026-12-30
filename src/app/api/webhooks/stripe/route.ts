@@ -31,14 +31,15 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
   // Monthly window, not Stripe's period, so annual plans also reset every month. Only paid tiers reset.
   const startSec = item?.current_period_start;
   let window: Date | null = null;
+  let anchorDay: number | null = null;
   if (startSec && effectiveTier !== "FREE_TRIAL") {
     const start = new Date(startSec * 1000);
     const anchor = sub.billing_cycle_anchor ? new Date(sub.billing_cycle_anchor * 1000) : null;
-    window = monthlyWindowStart(start, new Date(), anchorDayFor(start, anchor));
+    anchorDay = anchorDayFor(start, anchor);
+    window = monthlyWindowStart(start, new Date(), anchorDay);
   }
+  // Never move the stored window backwards: events can arrive out of order.
   const newWindow = window && isLaterWindow(window, ws.currentPeriodStart);
-  // Never move the stored window backwards. The same window is rewritten so it records the anchor day.
-  const keepWindow = window && !(ws.currentPeriodStart && isLaterWindow(ws.currentPeriodStart, window));
 
   const updated = await db.workspace.update({
     where: { id: ws.id },
@@ -48,8 +49,8 @@ async function syncSubscription(sub: Stripe.Subscription, knownWorkspaceId?: str
       planTier: effectiveTier,
       subscriptionStatus: STATUS[sub.status] ?? "NONE",
       minutesIncluded: MINUTES_BY_TIER[effectiveTier],
-      ...(window && keepWindow ? { currentPeriodStart: window } : {}),
-      ...(newWindow ? { minutesUsed: 0 } : {}),
+      ...(anchorDay ? { billingAnchorDay: anchorDay } : {}),
+      ...(window && newWindow ? { currentPeriodStart: window, minutesUsed: 0 } : {}),
     },
     include: { agentConfig: true },
   });

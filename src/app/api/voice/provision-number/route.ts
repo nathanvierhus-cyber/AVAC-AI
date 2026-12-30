@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { createPhoneNumber, NumberPurchasedError, vapiConfigured } from "@/lib/vapi";
+import { buysThroughTwilio, createPhoneNumber, findNumberForAssistant, NumberPurchasedError, vapiConfigured } from "@/lib/vapi";
 import { syncAssistantFor } from "@/lib/voice-sync";
 
 const bodySchema = z.object({ areaCode: z.string().regex(/^[2-9]\d{2}$/, "Enter a 3-digit US area code.") });
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   const claim = `pending:${Date.now()}:${randomUUID()}`;
   const current = ws.agentConfig.vapiPhoneNumberId;
   // A request that died mid-purchase leaves its `pending:` claim behind. Once it is clearly dead,
-  // let a new request take it over, and log it: the dead request may have bought a number.
+  // a new request takes the slot over, then checks the provider before it is allowed to buy.
   const stale = current && isStaleClaim(current) ? current : null;
   const claimed = await db.agentConfig.updateMany({
     where: { id: configId, vapiPhoneNumberId: stale, assignedPhoneNumber: null },
@@ -56,7 +56,39 @@ export async function POST(req: NextRequest) {
       { status: 409 },
     );
   }
-  if (stale) console.error(`RECONCILE: workspace ${ws.id} took over an abandoned number claim (${stale}). Check the provider for a number bought around that time.`);
+  const needsSupport = () => NextResponse.json({ error: "Your number was reserved but setup didn't finish. Contact support." }, { status: 502 });
+  const save = (id: string, number: string) =>
+    // Matching on our own claim means a request that lost the slot can never overwrite another's number.
+    db.agentConfig.updateMany({
+      where: { id: configId, vapiPhoneNumberId: claim },
+      data: { vapiPhoneNumberId: id, assignedPhoneNumber: number, status: "LIVE", launchedAt: new Date() },
+    });
+
+  if (stale) {
+    // The abandoned request may already have bought a number. Never buy again until that is ruled out.
+    console.error(`RECONCILE: workspace ${ws.id} took over an abandoned number claim (${stale}). Checking the provider before buying.`);
+    const block = async (why: string) => {
+      console.error(`RECONCILE: workspace ${ws.id} needs a manual check before a number is bought: ${why}`);
+      await db.agentConfig
+        .updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: `reconcile:abandoned-${stale.split(":")[1]}` } })
+        .catch(() => {});
+      return needsSupport();
+    };
+    let existing: { id: string; number: string } | null;
+    try {
+      existing = await findNumberForAssistant(sync.assistantId);
+    } catch (e) {
+      return block(`the provider lookup failed (${e instanceof Error ? e.message : e})`);
+    }
+    if (existing) {
+      const adopted = await save(existing.id, existing.number).catch(() => ({ count: 0 }));
+      if (adopted.count === 0) return block(`found provider number id ${existing.id} (${existing.number}) but could not save it`);
+      console.error(`RECONCILE: workspace ${ws.id} adopted provider number id ${existing.id} (${existing.number}) left by the abandoned request.`);
+      return NextResponse.json({ number: existing.number });
+    }
+    // A Twilio purchase that never reached Vapi is invisible to the lookup above.
+    if (buysThroughTwilio()) return block("numbers are bought through Twilio, so check the Twilio account for a number bought around that time");
+  }
 
   let bought: { id: string; number: string };
   try {
@@ -68,7 +100,7 @@ export async function POST(req: NextRequest) {
       await db.agentConfig
         .updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: `reconcile:${e.providerRef}` } })
         .catch(() => {});
-      return NextResponse.json({ error: "Your number was reserved but setup didn't finish. Contact support." }, { status: 502 });
+      return needsSupport();
     }
     console.error("Number provisioning failed:", e instanceof Error ? e.message : e);
     await db.agentConfig.updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: null } });
@@ -76,17 +108,19 @@ export async function POST(req: NextRequest) {
   }
 
   const { id, number } = bought;
-  try {
-    await db.agentConfig.update({
-      where: { id: configId },
-      data: { vapiPhoneNumberId: id, assignedPhoneNumber: number, status: "LIVE", launchedAt: new Date() },
-    });
-  } catch (e) {
-    console.error(`RECONCILE: workspace ${ws.id} bought provider number id ${id} (${number}) but saving it failed:`, e instanceof Error ? e.message : e);
+  const orphaned = async (why: string) => {
+    console.error(`RECONCILE: workspace ${ws.id} bought provider number id ${id} (${number}) but ${why}`);
     await db.agentConfig
       .updateMany({ where: { id: configId, vapiPhoneNumberId: claim }, data: { vapiPhoneNumberId: `reconcile:${id}` } })
       .catch(() => {});
-    return NextResponse.json({ error: "Your number was reserved but setup didn't finish. Contact support." }, { status: 502 });
+    return needsSupport();
+  };
+  let saved: { count: number };
+  try {
+    saved = await save(id, number);
+  } catch (e) {
+    return orphaned(`saving it failed: ${e instanceof Error ? e.message : e}`);
   }
+  if (saved.count === 0) return orphaned("its claim was taken over by another request. This number is not attached to the workspace.");
   return NextResponse.json({ number });
 }

@@ -120,6 +120,23 @@ export async function createPhoneNumber(args: { areaCode: string; assistantId: s
   return { id: res.id, number: res.number };
 }
 
+/** True when numbers are bought from Twilio first. A Twilio purchase that never reached Vapi can't be found through Vapi. */
+export const buysThroughTwilio = () => Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN);
+
+/**
+ * Looks for a number the provider already holds for this assistant, so an abandoned purchase can be
+ * adopted and not bought again. Throws if the provider can't be asked, or if the list may be cut off.
+ */
+export async function findNumberForAssistant(assistantId: string): Promise<{ id: string; number: string } | null> {
+  const limit = 1000;
+  const all = await vapi<Array<{ id: string; number?: string; assistantId?: string | null }>>("GET", `/phone-number?limit=${limit}`);
+  if (!Array.isArray(all)) throw new VapiError("Vapi returned an unexpected phone number list.");
+  const mine = all.find((n) => n.assistantId === assistantId && n.number);
+  if (mine?.number) return { id: mine.id, number: mine.number };
+  if (all.length >= limit) throw new VapiError("Too many phone numbers to be sure none belongs to this assistant.");
+  return null;
+}
+
 /** Unlinks (null) or relinks the assistant on a number: how we stop or resume answering calls. */
 export function setNumberAssistant(phoneNumberId: string, assistantId: string | null) {
   // "pending:" and "reconcile:" are placeholders from number provisioning, not provider ids.
